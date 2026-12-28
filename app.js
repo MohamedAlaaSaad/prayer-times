@@ -132,22 +132,28 @@ function cacheMatches(c) {
     Math.abs(c.city.lng - state.city.lng) < 0.002 && c.method === state.method;
 }
 
+async function fetchTimings() {
+  const today = new Date();
+  const key = ymd(today);
+  const [d0, d1] = await Promise.all([
+    fetchDay(today, state.city, state.method),
+    fetchDay(addDays(today, 1), state.city, state.method).catch(() => null)
+  ]);
+  saveCache({
+    date: key, city: { ...state.city }, method: state.method,
+    timings: d0.timings, hijri: d0.date && d0.date.hijri,
+    tomorrow: d1 ? { timings: d1.timings, hijri: d1.date && d1.date.hijri } : null,
+    fetchedAt: Date.now()
+  });
+}
+
 async function refresh(force) {
   const today = new Date();
   const key = ymd(today);
   const fresh = cacheMatches(cache) && cache.date === key && !force;
   if (fresh) { render(); scheduleNotifications(); return; }
   try {
-    const [d0, d1] = await Promise.all([
-      fetchDay(today, state.city, state.method),
-      fetchDay(addDays(today, 1), state.city, state.method).catch(() => null)
-    ]);
-    saveCache({
-      date: key, city: { ...state.city }, method: state.method,
-      timings: d0.timings, hijri: d0.date && d0.date.hijri,
-      tomorrow: d1 ? { timings: d1.timings, hijri: d1.date && d1.date.hijri } : null,
-      fetchedAt: Date.now()
-    });
+    await fetchTimings();
     loadError = false;
     render(); scheduleNotifications();
   } catch (err) {
@@ -160,6 +166,62 @@ async function refresh(force) {
       showToast('مش قادر أجيب المواعيد. اتأكد من النت وجرب تاني.');
     }
   }
+}
+
+/* ---------- تحديث يدوي ---------- */
+let refreshing = false;
+let busyTimer = null;
+let busyShownAt = 0;
+
+function setRefreshBusy(on) {
+  const btn = $('refreshBtn');
+  if (!btn) return;
+  clearTimeout(busyTimer);
+  if (on) {
+    btn.setAttribute('aria-busy', 'true');
+    btn.setAttribute('aria-disabled', 'true');
+    busyTimer = setTimeout(() => {
+      btn.classList.add('is-busy');
+      busyShownAt = Date.now();
+      $('syncNote').textContent = 'بنحدّث المواعيد…';
+    }, 120);
+  } else {
+    btn.removeAttribute('aria-busy');
+    btn.removeAttribute('aria-disabled');
+    btn.classList.remove('is-busy');
+    busyShownAt = 0;
+  }
+}
+
+// خلّي السبينر يبان مدة كافية لو ظهر، عشان مايومضش
+function keepBusyVisible() {
+  if (!busyShownAt) return Promise.resolve();
+  const left = 420 - (Date.now() - busyShownAt);
+  return left > 0 ? new Promise(r => setTimeout(r, left)) : Promise.resolve();
+}
+
+async function manualRefresh() {
+  if (refreshing) return;
+  refreshing = true;
+  const hadTimes = cacheMatches(cache) && !!cache.timings;
+  setRefreshBusy(true);
+  let ok = true;
+  try { await fetchTimings(); } catch { ok = false; }
+  await keepBusyVisible();
+  setRefreshBusy(false);
+  if (ok) {
+    loadError = false;
+    render(); scheduleNotifications();
+    showToast('اتحدثت المواعيد');
+  } else if (hadTimes) {
+    render();
+    showToast('مفيش تحديث دلوقتي — المواعيد زي ما هي');
+  } else {
+    loadError = true;
+    render();
+    showToast('مش قادر أجيب المواعيد. اتأكد من النت وجرب تاني.');
+  }
+  refreshing = false;
 }
 
 /* ---------- schedule ---------- */
@@ -594,6 +656,7 @@ function onSheetKey(e) {
 
 /* ---------- init ---------- */
 function bind() {
+  $('refreshBtn').addEventListener('click', manualRefresh);
   $('settingsBtn').addEventListener('click', e => openSheet(e.currentTarget));
   $('cityBtn').addEventListener('click', e => openSheet(e.currentTarget));
   $('sheet').addEventListener('keydown', onSheetKey);
