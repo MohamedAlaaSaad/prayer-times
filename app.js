@@ -5,15 +5,6 @@ const API = 'https://api.aladhan.com/v1/timings/';
 const STORE_KEY = 'prayerapp.state.v1';
 const CACHE_KEY = 'prayerapp.timings.v1';
 
-const ICONS = {
-  Fajr: '<path d="M15.5 3.6a9 9 0 1 0 5 11.4A7.2 7.2 0 0 1 15.5 3.6Z"/>',
-  Sunrise: '<path d="M12 3v5"/><path d="M5.6 15a6.4 6.4 0 0 1 12.8 0"/><path d="M3 19h18"/><path d="M8 6l4-3 4 3"/>',
-  Dhuhr: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/>',
-  Asr: '<circle cx="12" cy="9.5" r="3.5"/><path d="M12 2.6v1.8M4.8 9.5h1.8M17.4 9.5h1.8M6.9 4.4l1.3 1.3M17.1 4.4l-1.3 1.3"/><path d="M3 18.5h18"/>',
-  Maghrib: '<path d="M12 8V3"/><path d="M5.6 15a6.4 6.4 0 0 1 12.8 0"/><path d="M3 19h18"/><path d="M8 5l4 3 4-3"/>',
-  Isha: '<path d="M14.2 4.4a6.8 6.8 0 1 0 4.1 9.3A5.5 5.5 0 0 1 14.2 4.4Z"/><path d="M18.8 4.6l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>'
-};
-
 const PRAYERS = [
   { key: 'Fajr', name: 'الفجر', prayer: true },
   { key: 'Sunrise', name: 'الشروق', prayer: false },
@@ -239,20 +230,57 @@ function render() {
 
 function renderHero() {
   const ctx = currentNext();
+  const hero = document.querySelector('.hero');
   if (!ctx || !ctx.next) {
+    hero.classList.add('is-empty');
     $('nextName').textContent = '—';
-    $('nextTime').textContent = '—';
-    $('railFrom').textContent = '—';
-    $('railTo').textContent = '—';
+    $('nextTime').textContent = '--:--';
+    updateSky();
     return;
   }
+  hero.classList.remove('is-empty');
   const { next } = ctx;
-  $('nextName').textContent = next.name + (ctx.dayOffset ? ' (بكرة)' : '');
+  $('nextName').innerHTML = next.name + (ctx.dayOffset ? ' <span class="soon">بكرة</span>' : '');
   $('nextTime').textContent = fmtHM(next.time);
-  $('railFrom').textContent = ctx.prev ? ctx.prev.name + ' ' + fmtHM(ctx.prev.time) : '—';
-  $('railTo').textContent = next.name + ' ' + fmtHM(next.time) + (ctx.dayOffset ? ' بكرة' : '');
   const status = 'الصلاة القادمة ' + next.name + ' الساعة ' + fmtHM(next.time) + (ctx.dayOffset ? ' بكرة' : '');
   if (status !== lastAnnounced) { lastAnnounced = status; $('liveStatus').textContent = status; }
+  updateSky();
+}
+
+/* ---------- قوس الشمس: الشروق → المغرب ---------- */
+const SKY = { w: 250, h: 82, cx: 125, cy: 62, rx: 115, ry: 58 };
+let skyReady = false;
+
+function updateSky() {
+  const { today } = buildSchedule();
+  const sr = today.find(p => p.key === 'Sunrise');
+  const mg = today.find(p => p.key === 'Maghrib');
+  const dh = today.find(p => p.key === 'Dhuhr');
+  const sun = $('sun');
+  $('sunriseLabel').textContent = sr ? 'الشروق ' + fmtHM(sr.time) : '';
+  $('maghribLabel').textContent = mg ? 'المغرب ' + fmtHM(mg.time) : '';
+  $('apexLabel').textContent = dh ? 'الظهر ' + fmtHM(dh.time) : '';
+  if (!sr || !mg) {
+    sun.hidden = true;
+    $('arcDone').setAttribute('stroke-dasharray', '0 100');
+    return;
+  }
+  const now = new Date();
+  const span = mg.time - sr.time;
+  let t = span > 0 ? (now - sr.time) / span : 0;
+  t = Math.max(0, Math.min(1, t));
+  const a = Math.PI * t;
+  const x = SKY.cx + SKY.rx * Math.cos(a);
+  const y = SKY.cy - SKY.ry * Math.sin(a);
+  if (!skyReady) sun.style.transition = 'none';
+  sun.hidden = false;
+  sun.style.left = (x / SKY.w * 100).toFixed(2) + '%';
+  sun.style.top = (y / SKY.h * 100).toFixed(2) + '%';
+  $('arcDone').setAttribute('stroke-dasharray', (t * 100).toFixed(2) + ' 100');
+  if (!skyReady) {
+    skyReady = true;
+    requestAnimationFrame(() => { sun.style.transition = ''; });
+  }
 }
 
 function renderList() {
@@ -261,8 +289,8 @@ function renderList() {
   const wrap = $('prayerList');
   if (!today.length) {
     wrap.innerHTML = loadError
-      ? '<div class="row"><div class="empty"><span>مش قادر أجيب المواعيد</span><button class="retry" id="retryBtn" type="button">جرب تاني</button></div></div>'
-      : '<div class="row"><div class="empty"><span class="skeleton">بنجيب المواعيد…</span></div></div>';
+      ? '<div class="row empty-row"><span>مش قادر أجيب المواعيد</span><button class="retry" id="retryBtn" type="button">جرب تاني</button></div>'
+      : '<div class="row empty-row"><span class="skeleton">بنجيب المواعيد…</span></div>';
     const retry = $('retryBtn');
     if (retry) retry.addEventListener('click', () => { loadError = false; renderList(); refresh(true); });
     return;
@@ -274,23 +302,20 @@ function renderList() {
     const adj = state.adjust[p.key] || 0;
     const adjTxt = adj ? `<span class="adj">(${adj > 0 ? '+' : ''}${adj})</span>` : '';
     return `<div class="row ${isNext ? 'next' : ''} ${past ? 'past' : ''}">
-      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[p.key] || ''}</svg></span>
-      <span class="name"><span class="nlabel">${p.name}</span>${isNext ? '<span class="next-tag">الجاية</span>' : ''}</span>
-      <span class="time">${fmtHM(p.time)}${adjTxt}</span>
+      <span class="rn">${isNext ? '<span class="gdot" aria-hidden="true"></span>' : ''}${p.name}</span>
+      <span class="leader" aria-hidden="true"></span>
+      <span class="rt">${fmtHM(p.time)}${adjTxt}</span>
     </div>`;
   }).join('');
 }
 
 function tick() {
   const ctx = currentNext();
-  if (!ctx || !ctx.next) return;
+  if (!ctx || !ctx.next) { updateSky(); return; }
   const now = new Date();
   const ms = ctx.next.time - now;
   $('countdown').textContent = fmtCountdown(ms);
-  $('countdownLabel').textContent = ms > 0 ? 'متبقي على الأذان' : 'الوقت دخل';
-  const span = Math.max(1, ctx.next.time - ctx.prev.time);
-  const progress = Math.min(1, Math.max(0, (now - ctx.prev.time) / span));
-  $('railFill').style.width = (progress * 100).toFixed(2) + '%';
+  updateSky();
 
   // يوم جديد؟
   if (cache && cache.date !== ymd(now)) { refresh(false); return; }
