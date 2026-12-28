@@ -257,7 +257,7 @@ function renderList() {
     const adjTxt = adj ? `<span class="adj">(${adj > 0 ? '+' : ''}${adj})</span>` : '';
     return `<div class="row ${isNext ? 'next' : ''} ${past ? 'past' : ''}">
       <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[p.key] || ''}</svg></span>
-      <span class="name">${p.name}${isNext ? '<span class="badge">الجاية</span>' : ''}</span>
+      <span class="name"><span class="nlabel">${p.name}</span>${isNext ? '<span class="badge">الجاية</span>' : ''}</span>
       ${adjTxt}
       <span class="time">${fmtHM(p.time)}</span>
     </div>`;
@@ -390,8 +390,8 @@ function normalize(s) { return (s || '').replace(/[أإآ]/g, 'ا').replace(/ة/
 
 function localMatches(q) {
   const nq = normalize(q);
-  if (!nq) return CITIES.slice(0, 6);
-  return CITIES.filter(c => normalize(c.name).includes(nq) || c.name.includes(q)).slice(0, 8);
+  if (!nq) return CITIES.slice(0, 5);
+  return CITIES.filter(c => normalize(c.name).includes(nq) || c.name.includes(q)).slice(0, 6);
 }
 
 function renderCityResults(list, note) {
@@ -441,7 +441,7 @@ function onCityInput() {
     const remote = await searchRemote(q);
     if ($('citySearch').value.trim() !== q) return;
     const seen = new Set(locals.map(c => c.name));
-    const extra = remote.filter(r => !seen.has(r.name)).slice(0, 6);
+    const extra = remote.filter(r => !seen.has(r.name)).slice(0, 3);
     renderCityResults([...locals, ...extra], extra.length ? '' : 'مفيش نتايج تانية');
   }, 450);
 }
