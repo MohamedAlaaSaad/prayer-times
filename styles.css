@@ -82,6 +82,14 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .icon-btn:hover{background:var(--tint)}
 .icon-btn svg{width:19px;height:19px}
 .icon-btn.small{width:44px;height:44px;margin-inline-end:0}
+.tools{justify-self:end;display:flex;align-items:center;gap:2px;margin-inline-end:-8px}
+.tools .icon-btn{margin-inline-end:0}
+.icon-btn.refresh{color:var(--teal)}
+.icon-btn.refresh:hover{color:var(--teal-deep)}
+.icon-btn.refresh:active{background:var(--tint)}
+.icon-btn.refresh[aria-disabled="true"]{cursor:default}
+.icon-btn.refresh.is-busy svg{animation:refresh-spin .85s linear infinite}
+@keyframes refresh-spin{to{transform:rotate(360deg)}}
 
 /* ---------- sun arc ---------- */
 .sky{position:relative;width:min(250px,80%);aspect-ratio:250 / 82;margin:4px auto 0}
