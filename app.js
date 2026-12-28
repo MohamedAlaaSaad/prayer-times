@@ -249,8 +249,8 @@ function renderHero() {
   const { next } = ctx;
   $('nextName').textContent = next.name + (ctx.dayOffset ? ' (بكرة)' : '');
   $('nextTime').textContent = fmtHM(next.time);
-  $('railFrom').textContent = ctx.prev ? fmtHM(ctx.prev.time) : '—';
-  $('railTo').textContent = fmtHM(next.time);
+  $('railFrom').textContent = ctx.prev ? ctx.prev.name + ' ' + fmtHM(ctx.prev.time) : '—';
+  $('railTo').textContent = next.name + ' ' + fmtHM(next.time) + (ctx.dayOffset ? ' بكرة' : '');
   const status = 'الصلاة القادمة ' + next.name + ' الساعة ' + fmtHM(next.time) + (ctx.dayOffset ? ' بكرة' : '');
   if (status !== lastAnnounced) { lastAnnounced = status; $('liveStatus').textContent = status; }
 }
