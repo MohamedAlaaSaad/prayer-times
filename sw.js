@@ -1,8 +1,11 @@
 /* Service worker — مواعيد الصلاة */
-const VERSION = 'v1.0.5';
+const VERSION = 'v1.1.0';
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = `runtime-${VERSION}`;
-const SHELL_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const SHELL_FILES = [
+  './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+  './icon-192.png', './icon-512.png', './cairo-arabic.woff2', './cairo-latin.woff2'
+];
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -33,6 +36,20 @@ self.addEventListener('fetch', event => {
       }).catch(() => caches.match(req).then(hit => hit || new Response('{"offline":true}', {
         headers: { 'Content-Type': 'application/json' }
       })))
+    );
+    return;
+  }
+
+  // Navigations: network first so a new deploy lands on the next visit, cache when offline
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then(res => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(SHELL).then(c => c.put('./index.html', copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(req).then(hit => hit || caches.match('./index.html')))
     );
     return;
   }

@@ -67,6 +67,10 @@ const DEFAULT_STATE = {
 };
 
 let state = loadState();
+let loadError = false;
+let lastAnnounced = '';
+let notifTimer = null;
+let lastFocus = null;
 let cache = loadCache();
 let tickTimer = null;
 let toastTimer = null;
@@ -153,12 +157,14 @@ async function refresh(force) {
       tomorrow: d1 ? { timings: d1.timings, hijri: d1.date && d1.date.hijri } : null,
       fetchedAt: Date.now()
     });
+    loadError = false;
     render(); scheduleNotifications();
   } catch (err) {
     if (cacheMatches(cache) && cache.timings) {
       render();
       showToast('مفيش نت دلوقتي — بنعرض آخر مواعيد محفوظة');
     } else {
+      loadError = true;
       render();
       showToast('مش قادر أجيب المواعيد. اتأكد من النت وجرب تاني.');
     }
@@ -167,11 +173,12 @@ async function refresh(force) {
 
 /* ---------- schedule ---------- */
 function buildSchedule() {
-  if (!cache || !cache.timings) return { today: [], tomorrow: [] };
+  // never show another city's / method's times as if they were current
+  if (!cache || !cache.timings || !cacheMatches(cache)) return { today: [], tomorrow: [] };
   const today = new Date();
   const tomorrow = addDays(today, 1);
   const make = (timings, base) => PRAYERS.map(p => {
-    const raw = timings[p.key] || timings[p.key === 'Sunrise' ? 'Sunrise' : p.key];
+    const raw = timings[p.key];
     const t = shiftMinutes(hmToDate(raw, base), state.adjust[p.key] || 0);
     return { ...p, time: t, raw };
   });
@@ -216,6 +223,7 @@ function hijriText() {
 
 function render() {
   $('cityName').textContent = state.city.name;
+  $('cityBtn').setAttribute('aria-label', 'تغيير المدينة: ' + state.city.name);
   $('hijriDate').textContent = hijriText();
   const now = new Date();
   $('gregDate').textContent = `${AR_DAYS[now.getDay()]} ${now.getDate()} ${AR_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
@@ -234,11 +242,17 @@ function renderHero() {
   if (!ctx || !ctx.next) {
     $('nextName').textContent = '—';
     $('nextTime').textContent = '—';
+    $('railFrom').textContent = '—';
+    $('railTo').textContent = '—';
     return;
   }
   const { next } = ctx;
   $('nextName').textContent = next.name + (ctx.dayOffset ? ' (بكرة)' : '');
   $('nextTime').textContent = fmtHM(next.time);
+  $('railFrom').textContent = ctx.prev ? fmtHM(ctx.prev.time) : '—';
+  $('railTo').textContent = fmtHM(next.time);
+  const status = 'الصلاة القادمة ' + next.name + ' الساعة ' + fmtHM(next.time) + (ctx.dayOffset ? ' بكرة' : '');
+  if (status !== lastAnnounced) { lastAnnounced = status; $('liveStatus').textContent = status; }
 }
 
 function renderList() {
@@ -246,7 +260,11 @@ function renderList() {
   const ctx = currentNext();
   const wrap = $('prayerList');
   if (!today.length) {
-    wrap.innerHTML = '<div class="row"><span class="name skeleton">بنجيب المواعيد…</span></div>';
+    wrap.innerHTML = loadError
+      ? '<div class="row"><div class="empty"><span>مش قادر أجيب المواعيد</span><button class="retry" id="retryBtn" type="button">جرب تاني</button></div></div>'
+      : '<div class="row"><div class="empty"><span class="skeleton">بنجيب المواعيد…</span></div></div>';
+    const retry = $('retryBtn');
+    if (retry) retry.addEventListener('click', () => { loadError = false; renderList(); refresh(true); });
     return;
   }
   const now = new Date();
@@ -256,10 +274,9 @@ function renderList() {
     const adj = state.adjust[p.key] || 0;
     const adjTxt = adj ? `<span class="adj">(${adj > 0 ? '+' : ''}${adj})</span>` : '';
     return `<div class="row ${isNext ? 'next' : ''} ${past ? 'past' : ''}">
-      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[p.key] || ''}</svg></span>
-      <span class="name"><span class="nlabel">${p.name}</span>${isNext ? '<span class="badge">الجاية</span>' : ''}</span>
-      ${adjTxt}
-      <span class="time">${fmtHM(p.time)}</span>
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[p.key] || ''}</svg></span>
+      <span class="name"><span class="nlabel">${p.name}</span>${isNext ? '<span class="next-tag">الجاية</span>' : ''}</span>
+      <span class="time">${fmtHM(p.time)}${adjTxt}</span>
     </div>`;
   }).join('');
 }
@@ -273,8 +290,7 @@ function tick() {
   $('countdownLabel').textContent = ms > 0 ? 'متبقي على الأذان' : 'الوقت دخل';
   const span = Math.max(1, ctx.next.time - ctx.prev.time);
   const progress = Math.min(1, Math.max(0, (now - ctx.prev.time) / span));
-  const circ = 327;
-  $('ringFg').style.strokeDashoffset = String(circ * (1 - progress));
+  $('railFill').style.width = (progress * 100).toFixed(2) + '%';
 
   // يوم جديد؟
   if (cache && cache.date !== ymd(now)) { refresh(false); return; }
@@ -305,7 +321,7 @@ function renderNotifyButton() {
   const granted = Notification.permission === 'granted';
   const on = granted && state.notify;
   btn.classList.toggle('on', on);
-  txt.textContent = on ? 'تنبيهات الأذان شغالة ✓' : (granted ? 'تشغيل تنبيهات الأذان' : 'تفعيل تنبيهات الأذان');
+  txt.textContent = on ? 'تنبيهات الأذان شغالة' : (granted ? 'تشغيل تنبيهات الأذان' : 'تفعيل تنبيهات الأذان');
   $('notifyToggle').checked = on;
 }
 
@@ -381,7 +397,14 @@ function maybeChime(preview) {
   } catch {}
 }
 
-function scheduleNotifications() { maybeNotify(currentNext() || { list: [] }, new Date()); }
+function scheduleNotifications() {
+  clearTimeout(notifTimer);
+  const ctx = currentNext() || { list: [] };
+  maybeNotify(ctx, new Date());
+  if (!ctx.next) return;
+  const ms = ctx.next.time - Date.now();
+  if (ms > 0 && ms < 6 * 3600 * 1000) notifTimer = setTimeout(scheduleNotifications, ms + 400);
+}
 
 /* ---------- settings: city ---------- */
 let nomTimer = null;
@@ -396,8 +419,14 @@ function localMatches(q) {
 
 function renderCityResults(list, note) {
   const box = $('cityResults');
-  const rows = list.map((c, i) => `<button class="result" type="button" data-idx="${i}">${c.name}${c.sub ? `<small>${c.sub}</small>` : ''}</button>`);
-  if (note) rows.push(`<div class="result" style="opacity:.7;cursor:default">${note}</div>`);
+  const rows = list.map((c, i) => {
+    const on = normalize(c.name) === normalize(state.city.name) && Math.abs(c.lat - state.city.lat) < 0.01;
+    return `<button class="result${on ? ' on' : ''}" type="button" data-idx="${i}"${on ? ' aria-current="true"' : ''}>
+      <span>${c.name}${c.sub ? `<small>${c.sub}</small>` : ''}</span>
+      ${on ? '<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5 11-11"/></svg>' : ''}
+    </button>`;
+  });
+  if (note) rows.push(`<div class="result note">${note}</div>`);
   box.innerHTML = rows.join('');
   box.querySelectorAll('button.result').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -508,28 +537,46 @@ function applyBulk(delta) {
 }
 
 /* ---------- sheet ---------- */
-function openSheet() {
+function openSheet(opener) {
+  lastFocus = opener || document.activeElement;
   $('sheet').hidden = false;
   $('backdrop').hidden = false;
   document.body.style.overflow = 'hidden';
+  $('app').inert = true;
   renderCityResults(localMatches(''));
+  const target = opener && opener.id === 'cityBtn' ? $('citySearch') : $('closeSheet');
+  requestAnimationFrame(() => target.focus());
 }
 function closeSheet() {
   $('sheet').hidden = true;
   $('backdrop').hidden = true;
   document.body.style.overflow = '';
+  $('app').inert = false;
+  if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+  lastFocus = null;
+}
+
+function onSheetKey(e) {
+  if (e.key === 'Escape') { e.preventDefault(); closeSheet(); return; }
+  if (e.key !== 'Tab') return;
+  const items = [...$('sheet').querySelectorAll('button:not([disabled]),input,select,a[href],[tabindex]:not([tabindex="-1"])')]
+    .filter(el => el.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 
 /* ---------- init ---------- */
 function bind() {
-  $('settingsBtn').addEventListener('click', openSheet);
-  $('cityBtn').addEventListener('click', openSheet);
+  $('settingsBtn').addEventListener('click', e => openSheet(e.currentTarget));
+  $('cityBtn').addEventListener('click', e => openSheet(e.currentTarget));
+  $('sheet').addEventListener('keydown', onSheetKey);
   $('closeSheet').addEventListener('click', closeSheet);
   $('doneBtn').addEventListener('click', closeSheet);
   $('backdrop').addEventListener('click', closeSheet);
   $('citySearch').addEventListener('input', onCityInput);
   $('gpsBtn').addEventListener('click', useGPS);
-  $('adjustList').addEventListener('click', e => {});
   document.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => applyBulk(Number(b.dataset.bulk))));
   $('notifyBtn').addEventListener('click', () => {
     if (state.notify && Notification.permission === 'granted') {
