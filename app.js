@@ -375,9 +375,11 @@ function skyContext() {
   const afterMaghrib = now >= maghrib.time;
   const startTime = afterMaghrib ? maghrib.time : (prevMaghrib ? prevMaghrib.time : null);
   const endTime = afterMaghrib ? (nextFajr ? nextFajr.time : null) : fajr.time;
+  // عشاء نفس الليلة: عشاء النهاردة بعد المغرب، وعشاء إمبارح بعد نص الليل
+  const ishaTime = (afterMaghrib ? todayTimes : prevTimes).find(p => p.key === 'Isha')?.time || null;
   const start = startTime || shiftMinutes(maghrib.time, -24 * 60);
   const end = endTime || shiftMinutes(fajr.time, 24 * 60);
-  return { mode: 'night', start, end, startTime, endTime };
+  return { mode: 'night', start, end, startTime, endTime, ishaTime };
 }
 
 // أسامي التلت بتترصف فوق القوس. بنعيد الرصف بعد ما الخطوط تتحمل
@@ -437,10 +439,19 @@ function updateSky() {
   } else {
     // أسامي التلت فوق خط القوس عند منتصف كل تلت
     thirdLabels = NIGHT_THIRDS.map((name, i) => ({ name, t: (i * 2 + 1) / 6 }));
+    const tickTs = [1 / 3, 2 / 3];
     labels = [];
     labels.push({ name: 'المغرب', time: ctx.startTime ? fmtHM(ctx.startTime) : '', t: 0, row: 0, anchor: 'r' });
     labels.push({ name: 'الفجر', time: ctx.endTime ? fmtHM(ctx.endTime) : '', t: 1, row: 0, anchor: 'l' });
-    ticks = [1 / 3, 2 / 3].map(skyTick).join('');
+    // العشاء تحت القوس في الصف التاني، عشان ما تزاحمش المغرب اللي جنبها على نفس الطرف
+    if (ctx.ishaTime) {
+      const ti = (ctx.ishaTime - ctx.start) / span;
+      if (ti > 0.02 && ti < 0.98) {
+        labels.push({ name: 'العشاء', time: fmtHM(ctx.ishaTime), t: ti, row: 1 });
+        tickTs.push(ti);
+      }
+    }
+    ticks = tickTs.map(skyTick).join('');
   }
 
   // الشمس أو القمر
@@ -455,7 +466,7 @@ function updateSky() {
   done.setAttribute('stroke-dasharray', (t * 100).toFixed(2) + ' 100');
 
   // نعيد رسم اللافتات بس لما الحالة أو المواعيد تتغير
-  const key = [ctx.mode, ctx.start, ctx.end, ctx.startTime, ctx.endTime, state.adjust.Fajr, state.adjust.Sunrise, state.adjust.Dhuhr, state.adjust.Asr, state.adjust.Maghrib].join('|');
+  const key = [ctx.mode, ctx.start, ctx.end, ctx.startTime, ctx.endTime, state.adjust.Fajr, state.adjust.Sunrise, state.adjust.Dhuhr, state.adjust.Asr, state.adjust.Maghrib, state.adjust.Isha].join('|');
   if (key !== skyKey) {
     skyKey = key;
     marks.setAttribute('d', ticks);
@@ -495,12 +506,15 @@ function renderList() {
   }
   const now = new Date();
   wrap.innerHTML = today.map(p => {
-    const isNext = ctx && ctx.next && ctx.dayOffset === 0 && ctx.next.key === p.key;
+    // بعد العشاء الصلاة الجاية بتبقى فجر بكرة، فبننوّر صف الفجر النهاردة ونلمّح إنها بكرة
+    const isNext = ctx && ctx.next && ctx.next.key === p.key &&
+      (ctx.dayOffset === 0 || (ctx.dayOffset === 1 && ctx.next.key === 'Fajr'));
+    const isTomorrow = isNext && ctx.dayOffset === 1;
     const past = p.time < now && !isNext;
     const adj = state.adjust[p.key] || 0;
     const adjTxt = adj ? `<span class="adj">(${adj > 0 ? '+' : ''}${adj})</span>` : '';
     return `<div class="row ${isNext ? 'next' : ''} ${past ? 'past' : ''}">
-      <span class="rn">${isNext ? '<span class="gdot" aria-hidden="true"></span>' : ''}${p.name}</span>
+      <span class="rn">${isNext ? '<span class="gdot" aria-hidden="true"></span>' : ''}${p.name}${isTomorrow ? '<span class="soon">بكرة</span>' : ''}</span>
       <span class="leader" aria-hidden="true"></span>
       <span class="rt">${fmtHM(p.time)}${adjTxt}</span>
     </div>`;
