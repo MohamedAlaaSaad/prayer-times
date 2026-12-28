@@ -387,6 +387,10 @@ function skyContext() {
 // بنعيد الرصف بعد ما الخطوط تتحمل وبعد تغيير مقاس الشاشة، عشان العرض بيتغير معاهم
 const ABOVE_GAP = 9;   // المسافة بين اللافتة وخط القوس
 const ABOVE_CLEAR = 5; // أقل فراغ بين لافتتين
+// لافتة العشاء بتقعد تحت القوس، مايلة شوية لليمين عن شرطتها
+const BELOW_GAP = 4;   // المسافة بين القوس واللافتة اللي تحته
+const BELOW_RIGHT = 6; // قد إيه اللافتة تتزحزح لليمين عن شرطتها
+const BELOW_PAD = 2;   // أقل مسافة بين اللافتة وآخر الصندوق
 let thirdsTimer = null;
 
 function arcTopAt(x0, x1) {
@@ -400,6 +404,18 @@ function arcTopAt(x0, x1) {
   return top;
 }
 
+// أوطى نقطة في القوس تحت اللافتة — عشان اللافتة اللي تحت القوس متلمسوش خالص
+function arcBottomAt(x0, x1) {
+  let bottom = -Infinity;
+  for (let k = 0; k <= 24; k++) {
+    const c = (x0 + (x1 - x0) * k / 24 - SKY.cx) / SKY.rx;
+    if (c < -1 || c > 1) continue;
+    const y = SKY.cy - SKY.ry * Math.sin(Math.acos(c));
+    if (y > bottom) bottom = y;
+  }
+  return bottom;
+}
+
 function layoutThirds() {
   const thirds = $('skyThirds');
   const boxW = thirds ? thirds.clientWidth : 0;
@@ -407,7 +423,8 @@ function layoutThirds() {
   const unit = boxW / SKY.w;
   const gap = ABOVE_CLEAR / unit;
   const placed = [];
-  const items = [...thirds.querySelectorAll('.third')]
+  const all = [...thirds.querySelectorAll('.third')];
+  const items = all.filter(el => !el.classList.contains('below'))
     .sort((a, b) => Number(b.dataset.x) - Number(a.dataset.x));
   items.forEach(el => {
     const w = el.offsetWidth / unit, h = el.offsetHeight / unit;
@@ -429,6 +446,23 @@ function layoutThirds() {
     placed.push({ left, top, w, h });
     el.style.left = ((left + w / 2) / SKY.w * 100).toFixed(2) + '%';
     el.style.top = ((top + h + ABOVE_GAP) / SKY.h * 100).toFixed(2) + '%';
+  });
+  // اللافتة اللي تحت القوس (العشاء): بتقعد تحت شرطتها ومايلة لليمين. آخر القوس
+  // بينزل بسرعة، فلو مكانها ضاق بنقرّبها من النص لحد ما تدخل الصندوق من غير
+  // ما تلمس القوس ولا لافتة المغرب اللي تحت.
+  all.filter(el => el.classList.contains('below')).forEach(el => {
+    const w = el.offsetWidth / unit, h = el.offsetHeight / unit;
+    const natural = Number(el.dataset.x) * SKY.w;
+    const floor = Math.max(w + BELOW_PAD, natural - 30);
+    let right = Math.min(SKY.w - BELOW_PAD, natural + BELOW_RIGHT);
+    let top = arcBottomAt(right - w, right) + BELOW_GAP;
+    while (top + h > SKY.h - BELOW_PAD && right - 0.5 >= floor) {
+      right -= 0.5;
+      top = arcBottomAt(right - w, right) + BELOW_GAP;
+    }
+    const left = right - w;
+    el.style.left = ((left + w / 2) / SKY.w * 100).toFixed(2) + '%';
+    el.style.top = (top / SKY.h * 100).toFixed(2) + '%';
   });
 }
 
@@ -472,7 +506,7 @@ function updateSky() {
     if (ctx.ishaTime) {
       const ti = (ctx.ishaTime - ctx.start) / span;
       if (ti > 0.02 && ti < 0.98) {
-        thirdLabels.push({ name: 'العشاء', time: fmtHM(ctx.ishaTime), t: ti, prayer: true });
+        thirdLabels.push({ name: 'العشاء', time: fmtHM(ctx.ishaTime), t: ti, prayer: true, below: true });
         tickTs.push(ti);
       }
     }
@@ -507,7 +541,7 @@ function updateSky() {
       const q = skyXY(l.t);
       const at = `data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${(q.x / SKY.w * 100).toFixed(2)}%;top:${(q.y / SKY.h * 100).toFixed(2)}%"`;
       if (l.prayer) {
-        return `<span class="third is-prayer" ${at}><span class="tn">${l.name}</span><span class="tt">${l.time}</span></span>`;
+        return `<span class="third is-prayer${l.below ? ' below' : ''}" ${at}><span class="tn">${l.name}</span><span class="tt">${l.time}</span></span>`;
       }
       return `<span class="third" ${at}>${l.name}</span>`;
     }).join('');
