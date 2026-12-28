@@ -380,6 +380,31 @@ function skyContext() {
   return { mode: 'night', start, end, startTime, endTime };
 }
 
+// أسامي التلت بتترصف فوق القوس. بنعيد الرصف بعد ما الخطوط تتحمل
+// وبعد تغيير مقاس الشاشة، عشان عرض الاسم في وحدات الـ SVG بيتغير معاهم
+let thirdsTimer = null;
+function layoutThirds() {
+  const thirds = $('skyThirds');
+  const boxW = thirds ? thirds.clientWidth : 0;
+  if (!boxW) return;
+  const unit = boxW / SKY.w;
+  thirds.querySelectorAll('.third').forEach(el => {
+    const half = el.offsetWidth / 2;
+    const cx = Number(el.dataset.x) * boxW;
+    const fixed = Math.max(half, Math.min(boxW - half, cx));
+    el.style.left = (fixed / boxW * 100).toFixed(2) + '%';
+    const x0 = (fixed - half) / unit, x1 = (fixed + half) / unit;
+    let top = Infinity;
+    for (let k = 0; k <= 24; k++) {
+      const c = (x0 + (x1 - x0) * k / 24 - SKY.cx) / SKY.rx;
+      if (c < -1 || c > 1) continue;
+      const y = SKY.cy - SKY.ry * Math.sin(Math.acos(c));
+      if (y < top) top = y;
+    }
+    if (top < Infinity) el.style.top = (top / SKY.h * 100).toFixed(2) + '%';
+  });
+}
+
 function updateSky() {
   const ctx = skyContext();
   const sun = $('sun'), moon = $('moon');
@@ -447,25 +472,7 @@ function updateSky() {
       return `<span class="third" data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${(q.x / SKY.w * 100).toFixed(2)}%;top:${(q.y / SKY.h * 100).toFixed(2)}%">${l.name}</span>`;
     }).join('');
     // كل اسم يقعد فوق أعلى نقطة في القوس تحته، وجوه عرض الشريط
-    const boxW = thirds.clientWidth;
-    if (boxW) {
-      const unit = boxW / SKY.w;
-      thirds.querySelectorAll('.third').forEach(el => {
-        const half = el.offsetWidth / 2;
-        const cx = Number(el.dataset.x) * boxW;
-        const fixed = Math.max(half, Math.min(boxW - half, cx));
-        if (Math.abs(fixed - cx) > 0.5) el.style.left = (fixed / boxW * 100).toFixed(2) + '%';
-        const x0 = (fixed - half) / unit, x1 = (fixed + half) / unit;
-        let top = Infinity;
-        for (let k = 0; k <= 24; k++) {
-          const c = (x0 + (x1 - x0) * k / 24 - SKY.cx) / SKY.rx;
-          if (c < -1 || c > 1) continue;
-          const y = SKY.cy - SKY.ry * Math.sin(Math.acos(c));
-          if (y < top) top = y;
-        }
-        if (top < Infinity) el.style.top = (top / SKY.h * 100).toFixed(2) + '%';
-      });
-    }
+    layoutThirds();
   }
 
   if (!skyReady) {
@@ -811,6 +818,12 @@ function bind() {
     const btn = $('installBtn');
     btn.hidden = false;
     btn.onclick = async () => { btn.hidden = true; e.prompt(); };
+  });
+  // الخطوط بتغيّر عرض الأسماء، فبنعيد رصفها لما تتحمل، ومع أي تغيير في المقاس
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutThirds).catch(() => {});
+  window.addEventListener('resize', () => {
+    clearTimeout(thirdsTimer);
+    thirdsTimer = setTimeout(layoutThirds, 150);
   });
 }
 
