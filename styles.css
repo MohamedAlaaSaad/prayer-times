@@ -91,21 +91,26 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .icon-btn.refresh.is-busy svg{animation:refresh-spin .85s linear infinite}
 @keyframes refresh-spin{to{transform:rotate(360deg)}}
 
-/* ---------- sun arc ---------- */
-.sky{position:relative;width:min(250px,80%);aspect-ratio:250 / 82;margin:4px auto 0}
+/* ---------- day / night arc ---------- */
+.sky{width:min(250px,80%);margin:6px auto 0}
+.sky-arc{position:relative;aspect-ratio:250 / 68}
 .sky-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .arc-base{fill:none;stroke:var(--teal);stroke-width:1;stroke-opacity:.9}
 .arc-done{fill:none;stroke:var(--teal-deep);stroke-width:1.4;stroke-linecap:round}
-.arc-foot{fill:none;stroke:var(--teal);stroke-width:1;stroke-opacity:.9}
-.arc-apex{fill:var(--teal)}
-.sun{position:absolute;left:50%;top:50%;width:9px;height:9px;border-radius:50%;
-  background:var(--teal);box-shadow:0 0 0 4px rgba(2,133,128,.12);
-  transform:translate(-50%,-50%);transition:left 1s linear,top 1s linear}
-.apex-tick{position:absolute;left:50%;top:4.9%;width:1px;height:9.7%;background:var(--teal);opacity:.5}
-.apex-label{position:absolute;left:0;right:0;top:19%;text-align:center;font-size:10px;color:var(--teal-deep)}
-.end-label{position:absolute;bottom:-21%;font-size:10.5px;color:var(--teal-deep);white-space:nowrap}
-.end-r{right:0}
-.end-l{left:0}
+.arc-marks{fill:none;stroke:var(--teal-deep);stroke-width:1;stroke-opacity:.5}
+.sun,.moon{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  transition:left 1s linear,top 1s linear}
+.sun{width:9px;height:9px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(2,133,128,.12)}
+.moon{width:12px;height:12px;border-radius:50%;
+  background:radial-gradient(circle at 132% 50%,rgba(0,0,0,0) 0 50%,var(--teal-deep) 51%)}
+.sky-tags{position:relative;height:64px;margin-top:3px}
+.sky-tag{position:absolute;top:0;display:flex;flex-direction:column;line-height:1.3;white-space:nowrap}
+.sky-tag .tn{font-size:10.5px;color:var(--teal-deep)}
+.sky-tag .tt{font-size:10px;color:var(--muted)}
+.sky-tag.soft .tn{color:var(--muted);font-size:10px}
+.sky-tag.r{right:0;align-items:flex-end;text-align:end}
+.sky-tag.l{left:0;align-items:flex-start;text-align:start}
+.sky-tag.c{transform:translateX(-50%);align-items:center;text-align:center}
 
 /* ---------- date + hero ---------- */
 .date-line{margin-top:26px;text-align:center}
