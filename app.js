@@ -327,7 +327,7 @@ function renderHero() {
 }
 
 /* ---------- قوس النهار (الفجر → المغرب) وقوس الليل (المغرب → الفجر) ---------- */
-const SKY = { w: 250, h: 68, cx: 125, cy: 62, rx: 115, ry: 58 };
+const SKY = { w: 250, h: 92, cx: 125, cy: 86, rx: 115, ry: 58 };
 const DAY_ARC = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib'];
 const DAY_ROWS = { Fajr: 0, Sunrise: 1, Dhuhr: 1, Asr: 1, Maghrib: 0 };
 const SKY_ROW = 32;
@@ -383,23 +383,26 @@ function skyContext() {
 function updateSky() {
   const ctx = skyContext();
   const sun = $('sun'), moon = $('moon');
-  const marks = $('arcMarks'), tags = $('skyTags'), done = $('arcDone');
+  const marks = $('arcMarks'), tags = $('skyTags'), done = $('arcDone'), thirds = $('skyThirds');
   $('sky').hidden = !ctx;
   if (!ctx) {
     sun.hidden = true; moon.hidden = true;
     done.setAttribute('stroke-dasharray', '0 100');
     marks.setAttribute('d', '');
     tags.innerHTML = '';
+    thirds.innerHTML = '';
+    $('sky').classList.remove('is-night');
     skyKey = '';
     return;
   }
+  $('sky').classList.toggle('is-night', ctx.mode === 'night');
 
   const now = new Date();
   const span = ctx.end - ctx.start;
   const t = span > 0 ? Math.min(1, Math.max(0, (now - ctx.start) / span)) : 0;
 
   // اللافتات
-  let labels, ticks;
+  let labels, ticks, thirdLabels = [];
   if (ctx.mode === 'day') {
     labels = ctx.marks.map(p => ({
       name: p.name, time: fmtHM(p.time),
@@ -407,7 +410,9 @@ function updateSky() {
     }));
     ticks = labels.map(l => skyTick(l.t)).join('');
   } else {
-    labels = NIGHT_THIRDS.map((name, i) => ({ name, time: '', t: (i * 2 + 1) / 6, row: 1, soft: true }));
+    // أسامي التلت فوق خط القوس عند منتصف كل تلت
+    thirdLabels = NIGHT_THIRDS.map((name, i) => ({ name, t: (i * 2 + 1) / 6 }));
+    labels = [];
     labels.push({ name: 'المغرب', time: ctx.startTime ? fmtHM(ctx.startTime) : '', t: 0, row: 0, anchor: 'r' });
     labels.push({ name: 'الفجر', time: ctx.endTime ? fmtHM(ctx.endTime) : '', t: 1, row: 0, anchor: 'l' });
     ticks = [1 / 3, 2 / 3].map(skyTick).join('');
@@ -437,6 +442,30 @@ function updateSky() {
       const time = l.time ? `<span class="tt">${l.time}</span>` : '';
       return `<span class="sky-tag ${cls}${l.soft ? ' soft' : ''}" style="${pos};top:${l.row * SKY_ROW}px"><span class="tn">${l.name}</span>${time}</span>`;
     }).join('');
+    thirds.innerHTML = thirdLabels.map(l => {
+      const q = skyXY(l.t);
+      return `<span class="third" data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${(q.x / SKY.w * 100).toFixed(2)}%;top:${(q.y / SKY.h * 100).toFixed(2)}%">${l.name}</span>`;
+    }).join('');
+    // كل اسم يقعد فوق أعلى نقطة في القوس تحته، وجوه عرض الشريط
+    const boxW = thirds.clientWidth;
+    if (boxW) {
+      const unit = boxW / SKY.w;
+      thirds.querySelectorAll('.third').forEach(el => {
+        const half = el.offsetWidth / 2;
+        const cx = Number(el.dataset.x) * boxW;
+        const fixed = Math.max(half, Math.min(boxW - half, cx));
+        if (Math.abs(fixed - cx) > 0.5) el.style.left = (fixed / boxW * 100).toFixed(2) + '%';
+        const x0 = (fixed - half) / unit, x1 = (fixed + half) / unit;
+        let top = Infinity;
+        for (let k = 0; k <= 24; k++) {
+          const c = (x0 + (x1 - x0) * k / 24 - SKY.cx) / SKY.rx;
+          if (c < -1 || c > 1) continue;
+          const y = SKY.cy - SKY.ry * Math.sin(Math.acos(c));
+          if (y < top) top = y;
+        }
+        if (top < Infinity) el.style.top = (top / SKY.h * 100).toFixed(2) + '%';
+      });
+    }
   }
 
   if (!skyReady) {

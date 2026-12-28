@@ -93,7 +93,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 
 /* ---------- day / night arc ---------- */
 .sky{width:min(250px,80%);margin:6px auto 0}
-.sky-arc{position:relative;aspect-ratio:250 / 68}
+.sky-arc{position:relative;aspect-ratio:250 / 92}
 .sky-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .arc-base{fill:none;stroke:var(--teal);stroke-width:1;stroke-opacity:.9}
 .arc-done{fill:none;stroke:var(--teal-deep);stroke-width:1.4;stroke-linecap:round}
@@ -104,6 +104,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .moon{width:12px;height:12px;border-radius:50%;
   background:radial-gradient(circle at 132% 50%,rgba(0,0,0,0) 0 50%,var(--teal-deep) 51%)}
 .sky-tags{position:relative;height:64px;margin-top:3px}
+.sky.is-night .sky-tags{height:30px}
 .sky-tag{position:absolute;top:0;display:flex;flex-direction:column;line-height:1.3;white-space:nowrap}
 .sky-tag .tn{font-size:10.5px;color:var(--teal-deep)}
 .sky-tag .tt{font-size:10px;color:var(--muted)}
@@ -111,6 +112,9 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .sky-tag.r{right:0;align-items:flex-end;text-align:end}
 .sky-tag.l{left:0;align-items:flex-start;text-align:start}
 .sky-tag.c{transform:translateX(-50%);align-items:center;text-align:center}
+.sky-thirds{position:absolute;inset:0;pointer-events:none}
+.third{position:absolute;font-size:11px;font-weight:500;line-height:1.2;letter-spacing:0;
+  color:var(--teal-deep);white-space:nowrap;transform:translate(-50%,calc(-100% - 9px))}
 
 /* ---------- date + hero ---------- */
 .date-line{margin-top:26px;text-align:center}

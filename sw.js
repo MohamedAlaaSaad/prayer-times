@@ -1,5 +1,5 @@
 /* Service worker — مواعيد الصلاة */
-const VERSION = 'v2.0.3';
+const VERSION = 'v2.0.4';
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = `runtime-${VERSION}`;
 const SHELL_FILES = [
