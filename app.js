@@ -139,18 +139,32 @@ async function fetchTimings() {
     fetchDay(today, state.city, state.method),
     fetchDay(addDays(today, 1), state.city, state.method).catch(() => null)
   ]);
+  // بعد نص الليل قوس الليل بيبدأ من مغرب إمبارح، فبنجيب اليوم اللي فات كمان
+  let prev = null;
+  if (new Date() < hmToDate(d0.timings.Fajr, today)) {
+    const dPrev = await fetchDay(addDays(today, -1), state.city, state.method).catch(() => null);
+    if (dPrev) prev = { timings: dPrev.timings, hijri: dPrev.date && dPrev.date.hijri };
+  }
   saveCache({
     date: key, city: { ...state.city }, method: state.method,
     timings: d0.timings, hijri: d0.date && d0.date.hijri,
     tomorrow: d1 ? { timings: d1.timings, hijri: d1.date && d1.date.hijri } : null,
+    prev,
     fetchedAt: Date.now()
   });
+}
+
+function cacheNeedsPrev() {
+  if (!cache || !cache.timings) return false;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return now < hmToDate(cache.timings.Fajr, today) && !cache.prev;
 }
 
 async function refresh(force) {
   const today = new Date();
   const key = ymd(today);
-  const fresh = cacheMatches(cache) && cache.date === key && !force;
+  const fresh = cacheMatches(cache) && cache.date === key && !force && !cacheNeedsPrev();
   if (fresh) { render(); scheduleNotifications(); return; }
   try {
     await fetchTimings();
@@ -225,19 +239,22 @@ async function manualRefresh() {
 }
 
 /* ---------- schedule ---------- */
+function makeTimes(timings, base) {
+  return PRAYERS.map(p => {
+    const raw = timings[p.key];
+    const t = shiftMinutes(hmToDate(raw, base), state.adjust[p.key] || 0);
+    return { ...p, time: t, raw };
+  });
+}
+
 function buildSchedule() {
   // never show another city's / method's times as if they were current
   if (!cache || !cache.timings || !cacheMatches(cache)) return { today: [], tomorrow: [] };
   const today = new Date();
   const tomorrow = addDays(today, 1);
-  const make = (timings, base) => PRAYERS.map(p => {
-    const raw = timings[p.key];
-    const t = shiftMinutes(hmToDate(raw, base), state.adjust[p.key] || 0);
-    return { ...p, time: t, raw };
-  });
   return {
-    today: make(cache.timings, today),
-    tomorrow: cache.tomorrow ? make(cache.tomorrow.timings, tomorrow) : []
+    today: makeTimes(cache.timings, today),
+    tomorrow: cache.tomorrow ? makeTimes(cache.tomorrow.timings, tomorrow) : []
   };
 }
 
@@ -309,39 +326,122 @@ function renderHero() {
   updateSky();
 }
 
-/* ---------- قوس الشمس: الشروق → المغرب ---------- */
-const SKY = { w: 250, h: 82, cx: 125, cy: 62, rx: 115, ry: 58 };
+/* ---------- قوس النهار (الفجر → المغرب) وقوس الليل (المغرب → الفجر) ---------- */
+const SKY = { w: 250, h: 68, cx: 125, cy: 62, rx: 115, ry: 58 };
+const DAY_ARC = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib'];
+const DAY_ROWS = { Fajr: 0, Sunrise: 1, Dhuhr: 1, Asr: 1, Maghrib: 0 };
+const SKY_ROW = 32;
+const NIGHT_THIRDS = ['الثلث الأول', 'الثلث الثاني', 'الثلث الأخير'];
 let skyReady = false;
+let skyKey = '';
+
+function skyXY(t) {
+  const a = Math.PI * Math.min(1, Math.max(0, t));
+  return { x: SKY.cx + SKY.rx * Math.cos(a), y: SKY.cy - SKY.ry * Math.sin(a) };
+}
+
+// شرطة صغيرة على القوس عند كل ميعاد
+function skyTick(t) {
+  const a = Math.PI * Math.min(1, Math.max(0, t));
+  const tx = -SKY.rx * Math.sin(a), ty = -SKY.ry * Math.cos(a);
+  const len = Math.hypot(tx, ty) || 1;
+  const nx = -ty / len, ny = tx / len;
+  const p = skyXY(t);
+  return `M${(p.x + nx * 2.6).toFixed(2)} ${(p.y + ny * 2.6).toFixed(2)}L${(p.x - nx * 2.6).toFixed(2)} ${(p.y - ny * 2.6).toFixed(2)}`;
+}
+
+function skyContext() {
+  if (!cache || !cache.timings || !cacheMatches(cache)) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayTimes = makeTimes(cache.timings, today);
+  const tomorrowTimes = cache.tomorrow ? makeTimes(cache.tomorrow.timings, addDays(today, 1)) : [];
+  const prevTimes = cache.prev ? makeTimes(cache.prev.timings, addDays(today, -1)) : [];
+  const fajr = todayTimes.find(p => p.key === 'Fajr');
+  const maghrib = todayTimes.find(p => p.key === 'Maghrib');
+  const nextFajr = tomorrowTimes.find(p => p.key === 'Fajr');
+  const prevMaghrib = prevTimes.find(p => p.key === 'Maghrib');
+  if (!fajr || !maghrib) return null;
+
+  if (now >= fajr.time && now < maghrib.time) {
+    return {
+      mode: 'day', start: fajr.time, end: maghrib.time,
+      marks: todayTimes.filter(p => DAY_ARC.includes(p.key)),
+      startTime: fajr.time, endTime: maghrib.time
+    };
+  }
+
+  // ليل: من المغرب لفجر بكرة، أو من مغرب إمبارح لفجر النهاردة بعد نص الليل
+  const afterMaghrib = now >= maghrib.time;
+  const startTime = afterMaghrib ? maghrib.time : (prevMaghrib ? prevMaghrib.time : null);
+  const endTime = afterMaghrib ? (nextFajr ? nextFajr.time : null) : fajr.time;
+  const start = startTime || shiftMinutes(maghrib.time, -24 * 60);
+  const end = endTime || shiftMinutes(fajr.time, 24 * 60);
+  return { mode: 'night', start, end, startTime, endTime };
+}
 
 function updateSky() {
-  const { today } = buildSchedule();
-  const sr = today.find(p => p.key === 'Sunrise');
-  const mg = today.find(p => p.key === 'Maghrib');
-  const dh = today.find(p => p.key === 'Dhuhr');
-  const sun = $('sun');
-  $('sunriseLabel').textContent = sr ? 'الشروق ' + fmtHM(sr.time) : '';
-  $('maghribLabel').textContent = mg ? 'المغرب ' + fmtHM(mg.time) : '';
-  $('apexLabel').textContent = dh ? 'الظهر ' + fmtHM(dh.time) : '';
-  if (!sr || !mg) {
-    sun.hidden = true;
-    $('arcDone').setAttribute('stroke-dasharray', '0 100');
+  const ctx = skyContext();
+  const sun = $('sun'), moon = $('moon');
+  const marks = $('arcMarks'), tags = $('skyTags'), done = $('arcDone');
+  $('sky').hidden = !ctx;
+  if (!ctx) {
+    sun.hidden = true; moon.hidden = true;
+    done.setAttribute('stroke-dasharray', '0 100');
+    marks.setAttribute('d', '');
+    tags.innerHTML = '';
+    skyKey = '';
     return;
   }
+
   const now = new Date();
-  const span = mg.time - sr.time;
-  let t = span > 0 ? (now - sr.time) / span : 0;
-  t = Math.max(0, Math.min(1, t));
-  const a = Math.PI * t;
-  const x = SKY.cx + SKY.rx * Math.cos(a);
-  const y = SKY.cy - SKY.ry * Math.sin(a);
-  if (!skyReady) sun.style.transition = 'none';
-  sun.hidden = false;
-  sun.style.left = (x / SKY.w * 100).toFixed(2) + '%';
-  sun.style.top = (y / SKY.h * 100).toFixed(2) + '%';
-  $('arcDone').setAttribute('stroke-dasharray', (t * 100).toFixed(2) + ' 100');
+  const span = ctx.end - ctx.start;
+  const t = span > 0 ? Math.min(1, Math.max(0, (now - ctx.start) / span)) : 0;
+
+  // اللافتات
+  let labels, ticks;
+  if (ctx.mode === 'day') {
+    labels = ctx.marks.map(p => ({
+      name: p.name, time: fmtHM(p.time),
+      t: (p.time - ctx.start) / span, row: DAY_ROWS[p.key]
+    }));
+    ticks = labels.map(l => skyTick(l.t)).join('');
+  } else {
+    labels = NIGHT_THIRDS.map((name, i) => ({ name, time: '', t: (i * 2 + 1) / 6, row: 1, soft: true }));
+    labels.push({ name: 'المغرب', time: ctx.startTime ? fmtHM(ctx.startTime) : '', t: 0, row: 0, anchor: 'r' });
+    labels.push({ name: 'الفجر', time: ctx.endTime ? fmtHM(ctx.endTime) : '', t: 1, row: 0, anchor: 'l' });
+    ticks = [1 / 3, 2 / 3].map(skyTick).join('');
+  }
+
+  // الشمس أو القمر
+  const p = skyXY(t);
+  const orb = ctx.mode === 'day' ? sun : moon;
+  const idle = ctx.mode === 'day' ? moon : sun;
+  idle.hidden = true;
+  orb.hidden = false;
+  if (!skyReady) { sun.style.transition = 'none'; moon.style.transition = 'none'; }
+  orb.style.left = (p.x / SKY.w * 100).toFixed(2) + '%';
+  orb.style.top = (p.y / SKY.h * 100).toFixed(2) + '%';
+  done.setAttribute('stroke-dasharray', (t * 100).toFixed(2) + ' 100');
+
+  // نعيد رسم اللافتات بس لما الحالة أو المواعيد تتغير
+  const key = [ctx.mode, ctx.start, ctx.end, ctx.startTime, ctx.endTime, state.adjust.Fajr, state.adjust.Sunrise, state.adjust.Dhuhr, state.adjust.Asr, state.adjust.Maghrib].join('|');
+  if (key !== skyKey) {
+    skyKey = key;
+    marks.setAttribute('d', ticks);
+    tags.innerHTML = labels.map(l => {
+      const pct = skyXY(l.t).x / SKY.w * 100;
+      let cls = 'c', pos = `left:${pct.toFixed(2)}%`;
+      if (l.anchor === 'r' || pct > 88) { cls = 'r'; pos = 'right:0'; }
+      else if (l.anchor === 'l' || pct < 12) { cls = 'l'; pos = 'left:0'; }
+      const time = l.time ? `<span class="tt">${l.time}</span>` : '';
+      return `<span class="sky-tag ${cls}${l.soft ? ' soft' : ''}" style="${pos};top:${l.row * SKY_ROW}px"><span class="tn">${l.name}</span>${time}</span>`;
+    }).join('');
+  }
+
   if (!skyReady) {
     skyReady = true;
-    requestAnimationFrame(() => { sun.style.transition = ''; });
+    requestAnimationFrame(() => { sun.style.transition = ''; moon.style.transition = ''; });
   }
 }
 
