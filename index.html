@@ -38,16 +38,16 @@
     <div class="stage">
 
       <div class="sky" id="sky" aria-hidden="true">
-        <svg class="sky-svg" viewBox="0 0 250 82">
-          <path class="arc-base" d="M10 62 A 115 58 0 0 1 240 62" />
-          <path class="arc-done" id="arcDone" pathLength="100" d="M240 62 A 115 58 0 0 0 10 62" stroke-dasharray="0 100" />
-          <circle class="arc-apex" cx="125" cy="4" r="1.7" />
-        </svg>
-        <span class="sun" id="sun" hidden></span>
-        <span class="apex-tick"></span>
-        <span class="apex-label" id="apexLabel"></span>
-        <span class="end-label end-r" id="sunriseLabel"></span>
-        <span class="end-label end-l" id="maghribLabel"></span>
+        <div class="sky-arc">
+          <svg class="sky-svg" viewBox="0 0 250 68">
+            <path class="arc-base" d="M10 62 A 115 58 0 0 1 240 62" />
+            <path class="arc-done" id="arcDone" pathLength="100" d="M240 62 A 115 58 0 0 0 10 62" stroke-dasharray="0 100" />
+            <path class="arc-marks" id="arcMarks" d="" />
+          </svg>
+          <span class="sun" id="sun" hidden></span>
+          <span class="moon" id="moon" hidden></span>
+        </div>
+        <div class="sky-tags" id="skyTags"></div>
       </div>
 
       <section class="date-line">
