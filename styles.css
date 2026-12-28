@@ -104,7 +104,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .moon{width:12px;height:12px;border-radius:50%;
   background:radial-gradient(circle at 132% 50%,rgba(0,0,0,0) 0 50%,var(--teal-deep) 51%)}
 .sky-tags{position:relative;height:64px;margin-top:3px}
-.sky.is-night .sky-tags{height:62px}
+.sky.is-night .sky-tags{height:30px}
 .sky-tag{position:absolute;top:0;display:flex;flex-direction:column;line-height:1.3;white-space:nowrap}
 .sky-tag .tn{font-size:10.5px;color:var(--teal-deep)}
 .sky-tag .tt{font-size:10px;color:var(--muted)}
@@ -115,6 +115,9 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .sky-thirds{position:absolute;inset:0;pointer-events:none}
 .third{position:absolute;font-size:11px;font-weight:500;line-height:1.2;letter-spacing:0;
   color:var(--teal-deep);white-space:nowrap;transform:translate(-50%,calc(-100% - 9px))}
+.third.is-prayer{display:flex;flex-direction:column;align-items:center;font-weight:400;line-height:1.3}
+.third.is-prayer .tn{font-size:11px;color:var(--teal-deep)}
+.third.is-prayer .tt{font-size:10px;color:var(--muted)}
 
 /* ---------- date + hero ---------- */
 .date-line{margin-top:26px;text-align:center}
@@ -141,7 +144,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 .row.past .rn,.row.past .rt{color:var(--muted)}
 .row.next .rn{color:var(--teal-deep);font-weight:500}
 .row.next .rt{color:var(--teal-ink);font-weight:700}
-.row .soon{font-family:var(--font);font-size:10.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+.row .soon{font-family:var(--font);font-size:11px;font-weight:400;color:var(--muted);white-space:nowrap}
 .gdot{width:4px;height:4px;border-radius:50%;background:var(--gold);display:inline-block;flex:0 0 4px}
 .row.empty-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13.5px;color:var(--muted);padding:14px 0}
 .skeleton{opacity:.85;animation:pulse 1.6s ease-in-out infinite}

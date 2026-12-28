@@ -382,28 +382,53 @@ function skyContext() {
   return { mode: 'night', start, end, startTime, endTime, ishaTime };
 }
 
-// أسامي التلت بتترصف فوق القوس. بنعيد الرصف بعد ما الخطوط تتحمل
-// وبعد تغيير مقاس الشاشة، عشان عرض الاسم في وحدات الـ SVG بيتغير معاهم
+// لافتات فوق القوس (أسامي التلت + العشاء). بترتكن على أعلى نقطة في القوس تحتها،
+// ولو لافتة اتزاحمت مع اللي على يمينها تطلع فوقها سطر، عشان مفيش تراكب.
+// بنعيد الرصف بعد ما الخطوط تتحمل وبعد تغيير مقاس الشاشة، عشان العرض بيتغير معاهم
+const ABOVE_GAP = 9;   // المسافة بين اللافتة وخط القوس
+const ABOVE_CLEAR = 5; // أقل فراغ بين لافتتين
 let thirdsTimer = null;
+
+function arcTopAt(x0, x1) {
+  let top = Infinity;
+  for (let k = 0; k <= 24; k++) {
+    const c = (x0 + (x1 - x0) * k / 24 - SKY.cx) / SKY.rx;
+    if (c < -1 || c > 1) continue;
+    const y = SKY.cy - SKY.ry * Math.sin(Math.acos(c));
+    if (y < top) top = y;
+  }
+  return top;
+}
+
 function layoutThirds() {
   const thirds = $('skyThirds');
   const boxW = thirds ? thirds.clientWidth : 0;
   if (!boxW) return;
   const unit = boxW / SKY.w;
-  thirds.querySelectorAll('.third').forEach(el => {
-    const half = el.offsetWidth / 2;
-    const cx = Number(el.dataset.x) * boxW;
-    const fixed = Math.max(half, Math.min(boxW - half, cx));
-    el.style.left = (fixed / boxW * 100).toFixed(2) + '%';
-    const x0 = (fixed - half) / unit, x1 = (fixed + half) / unit;
-    let top = Infinity;
-    for (let k = 0; k <= 24; k++) {
-      const c = (x0 + (x1 - x0) * k / 24 - SKY.cx) / SKY.rx;
-      if (c < -1 || c > 1) continue;
-      const y = SKY.cy - SKY.ry * Math.sin(Math.acos(c));
-      if (y < top) top = y;
+  const gap = ABOVE_CLEAR / unit;
+  const placed = [];
+  const items = [...thirds.querySelectorAll('.third')]
+    .sort((a, b) => Number(b.dataset.x) - Number(a.dataset.x));
+  items.forEach(el => {
+    const w = el.offsetWidth / unit, h = el.offsetHeight / unit;
+    const natural = Number(el.dataset.x) * SKY.w;
+    let left = Math.max(0, Math.min(SKY.w - w, natural - w / 2));
+    let top = arcTopAt(left, left + w) - ABOVE_GAP - h;
+    // لو فيه تراكب مع لافتة على اليمين، نطلع فوقها
+    for (let guard = 0; guard < 8; guard++) {
+      const hit = placed.find(p => left < p.left + p.w + gap && left + w + gap > p.left &&
+        top < p.top + p.h + gap && top + h + gap > p.top);
+      if (!hit) break;
+      const lifted = hit.top - gap - h;
+      if (lifted >= 0) { top = lifted; continue; }
+      // مفيش مكان فوق: نتزحزح شمال بدل كده ونحسب الارتفاع من جديد
+      left = hit.left - gap - w;
+      if (left < 0) break;
+      top = arcTopAt(left, left + w) - ABOVE_GAP - h;
     }
-    if (top < Infinity) el.style.top = (top / SKY.h * 100).toFixed(2) + '%';
+    placed.push({ left, top, w, h });
+    el.style.left = ((left + w / 2) / SKY.w * 100).toFixed(2) + '%';
+    el.style.top = ((top + h + ABOVE_GAP) / SKY.h * 100).toFixed(2) + '%';
   });
 }
 
@@ -437,17 +462,17 @@ function updateSky() {
     }));
     ticks = labels.map(l => skyTick(l.t)).join('');
   } else {
-    // أسامي التلت فوق خط القوس عند منتصف كل تلت
+    // أسامي التلت فوق خط القوس عند منتصف كل تلت، والعشاء معاهم فوق شرطتها
     thirdLabels = NIGHT_THIRDS.map((name, i) => ({ name, t: (i * 2 + 1) / 6 }));
     const tickTs = [1 / 3, 2 / 3];
     labels = [];
     labels.push({ name: 'المغرب', time: ctx.startTime ? fmtHM(ctx.startTime) : '', t: 0, row: 0, anchor: 'r' });
     labels.push({ name: 'الفجر', time: ctx.endTime ? fmtHM(ctx.endTime) : '', t: 1, row: 0, anchor: 'l' });
-    // العشاء تحت القوس في الصف التاني، عشان ما تزاحمش المغرب اللي جنبها على نفس الطرف
+    // العشاء فوق القوس عند شرطتها زي أسامي التلت، بالاسم والوقت
     if (ctx.ishaTime) {
       const ti = (ctx.ishaTime - ctx.start) / span;
       if (ti > 0.02 && ti < 0.98) {
-        labels.push({ name: 'العشاء', time: fmtHM(ctx.ishaTime), t: ti, row: 1 });
+        thirdLabels.push({ name: 'العشاء', time: fmtHM(ctx.ishaTime), t: ti, prayer: true });
         tickTs.push(ti);
       }
     }
@@ -480,7 +505,11 @@ function updateSky() {
     }).join('');
     thirds.innerHTML = thirdLabels.map(l => {
       const q = skyXY(l.t);
-      return `<span class="third" data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${(q.x / SKY.w * 100).toFixed(2)}%;top:${(q.y / SKY.h * 100).toFixed(2)}%">${l.name}</span>`;
+      const at = `data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${(q.x / SKY.w * 100).toFixed(2)}%;top:${(q.y / SKY.h * 100).toFixed(2)}%"`;
+      if (l.prayer) {
+        return `<span class="third is-prayer" ${at}><span class="tn">${l.name}</span><span class="tt">${l.time}</span></span>`;
+      }
+      return `<span class="third" ${at}>${l.name}</span>`;
     }).join('');
     // كل اسم يقعد فوق أعلى نقطة في القوس تحته، وجوه عرض الشريط
     layoutThirds();
@@ -839,6 +868,10 @@ function bind() {
     clearTimeout(thirdsTimer);
     thirdsTimer = setTimeout(layoutThirds, 150);
   });
+  // لو عرض اللافتات اتغير من غير resize (تكبير خط المتصفح مثلًا) نعيد الرصف
+  if ('ResizeObserver' in window && $('skyThirds')) {
+    new ResizeObserver(() => layoutThirds()).observe($('skyThirds'));
+  }
 }
 
 function registerSW() {
