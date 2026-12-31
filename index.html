@@ -39,7 +39,7 @@
 
       <div class="sky" id="sky" aria-hidden="true">
         <div class="sky-arc">
-          <svg class="sky-svg" viewBox="0 0 250 92">
+          <svg class="sky-svg" viewBox="0 -36 250 128">
             <path class="arc-base" d="M10 86 A 115 58 0 0 1 240 86" />
             <path class="arc-done" id="arcDone" pathLength="100" d="M240 86 A 115 58 0 0 0 10 86" stroke-dasharray="0 100" />
             <path class="arc-marks" id="arcMarks" d="" />
@@ -135,7 +135,9 @@
         <input type="checkbox" id="notifyToggle" />
         <span class="switch" aria-hidden="true"></span>
       </label>
-      <p class="hint">التنبيه بيشتغل طول ما التطبيق مفتوح أو في الخلفية. لو قفلته خالص من قايمة التطبيقات، النظام ممكن يوقفه.</p>
+      <p class="hint" id="notifyHint">التنبيه بيوصل وقت كل أذان طول ما التطبيق مفتوح أو في الخلفية.</p>
+      <p class="hint" id="notifyLimit">لما تقفل التطبيق خالص، المتصفح بيوقف التنبيهات (قيد في المتصفح مش في التطبيق). عشان يفضل شغال: ثبّت التطبيق على الشاشة، سيبه في الخلفية، وشيله من تحسين البطارية.</p>
+      <button class="btn ghost tiny wide" id="testNotifyBtn" type="button">جرّب تنبيه دلوقتي</button>
     </section>
   </div>
 

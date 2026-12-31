@@ -278,7 +278,6 @@ function currentNext() {
 
 /* ---------- rendering ---------- */
 const $ = id => document.getElementById(id);
-const fired = new Set();
 
 function hijriText() {
   if (cache && cache.hijri && cache.hijri.day) {
@@ -327,10 +326,15 @@ function renderHero() {
 }
 
 /* ---------- قوس النهار (الفجر → المغرب) وقوس الليل (المغرب → الفجر) ---------- */
-const SKY = { w: 250, h: 92, cx: 125, cy: 86, rx: 115, ry: 58 };
+// الشريط فيه مساحة فوق القوس (band) للافتات، عشان أسامي الصلوات تقعد فوقه.
+// كل الإحداثيات اللي تحت (skyXY, arcTopAt) في نفس نظام الـ viewBox، والتحويل
+// لنسبة مئوية بيمشي على ارتفاع الصندوق الكامل boxH.
+const SKY = { w: 250, h: 92, band: 36, cx: 125, cy: 86, rx: 115, ry: 58 };
+SKY.boxH = SKY.h + SKY.band;
 const DAY_ARC = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib'];
-const DAY_ROWS = { Fajr: 0, Sunrise: 1, Dhuhr: 1, Asr: 1, Maghrib: 0 };
 const SKY_ROW = 32;
+const pctX = x => (x / SKY.w * 100).toFixed(2);
+const pctY = y => ((y + SKY.band) / SKY.boxH * 100).toFixed(2);
 const NIGHT_THIRDS = ['الثلث الأول', 'الثلث الثاني', 'الثلث الأخير'];
 let skyReady = false;
 let skyKey = '';
@@ -449,8 +453,14 @@ function layoutThirds() {
 
   const boxNow = thirds.clientWidth;
   if (!boxNow) return;
-  const unit = boxNow / SKY.w;
+  const unit = boxNow / SKY.w;          // بكسل لكل وحدة viewBox
   const gap = ABOVE_CLEAR / unit;
+  // المساحة المتاحة على جنب القوس لحد حرف الشاشة (اللافتة اللي على الطرف بتخرج
+  // برّه القوس شوية عشان تقعد على شرطتها بالظبط من غير ما تقطع القوس)
+  const arcLeftPx = thirds.getBoundingClientRect().left;
+  const minLeft = -Math.max(0, arcLeftPx - 4) / unit;
+  const maxRight = Math.max(SKY.w, (window.innerWidth - 4 - arcLeftPx) / unit);
+  const minTop = -SKY.band + 2 / unit;  // أعلى نقطة مسموح بيها فوق القوس
   const placed = [];
 
   // لافتة العشاء: على يمين شرطتها، ملزوقة في القوس من برّه، ومش لامساه
@@ -466,7 +476,7 @@ function layoutThirds() {
     top = Math.max(SIDE_CLEAR, Math.min(top, SKY.h - h - SIDE_CLEAR));
     placed.push({ left, top, w, h });
     side.style.left = (left / SKY.w * 100).toFixed(2) + '%';
-    side.style.top = (top / SKY.h * 100).toFixed(2) + '%';
+    side.style.top = pctY(top) + '%';
   }
 
   const items = all.filter(el => !el.classList.contains('below'))
@@ -474,23 +484,33 @@ function layoutThirds() {
   items.forEach(el => {
     const w = el.offsetWidth / unit, h = el.offsetHeight / unit;
     const natural = Number(el.dataset.x) * SKY.w;
-    let left = Math.max(0, Math.min(SKY.w - w, natural - w / 2));
-    let top = arcTopAt(left, left + w) - ABOVE_GAP - h;
-    // لو فيه تراكب مع لافتة على اليمين، نطلع فوقها
+    // لافتة على طرف القوس: بنزحزحها لبرّه لحد ما شرطتها تبقى على حرفها الداخلي،
+    // عشان تقدر تقعد قريبة من القوس من غير ما تخرج عنه وتقطعه
+    let left = natural - w / 2;
+    if (left < 0) left = natural - w;
+    else if (left + w > SKY.w) left = natural;
+    left = Math.max(minLeft, Math.min(maxRight - w, left));
+    const topFor = l => {
+      const t = arcTopAt(Math.max(0, l), Math.min(SKY.w, l + w)) - ABOVE_GAP - h;
+      return isFinite(t) ? t : arcYAt(natural) - ABOVE_GAP - h;
+    };
+    let top = topFor(left);
+    // لو فيه تراكب مع لافتة على اليمين، نطلع فوقها سطر
     for (let guard = 0; guard < 8; guard++) {
       const hit = placed.find(p => left < p.left + p.w + gap && left + w + gap > p.left &&
         top < p.top + p.h + gap && top + h + gap > p.top);
       if (!hit) break;
-      const lifted = hit.top - gap - h;
-      if (lifted >= 0) { top = lifted; continue; }
+      const lifted = Math.min(top, hit.top - gap - h);
+      if (lifted >= minTop) { top = lifted; continue; }
       // مفيش مكان فوق: نتزحزح شمال بدل كده ونحسب الارتفاع من جديد
-      left = hit.left - gap - w;
-      if (left < 0) break;
-      top = arcTopAt(left, left + w) - ABOVE_GAP - h;
+      const nl = hit.left - gap - w;
+      if (nl < minLeft) break;
+      left = nl;
+      top = topFor(left);
     }
     placed.push({ left, top, w, h });
     el.style.left = ((left + w / 2) / SKY.w * 100).toFixed(2) + '%';
-    el.style.top = ((top + h + ABOVE_GAP) / SKY.h * 100).toFixed(2) + '%';
+    el.style.top = pctY(top + h + ABOVE_GAP) + '%';
   });
 }
 
@@ -516,13 +536,14 @@ function updateSky() {
   const t = span > 0 ? Math.min(1, Math.max(0, (now - ctx.start) / span)) : 0;
 
   // اللافتات
-  let labels, ticks, thirdLabels = [];
+  let ticks, labels = [], thirdLabels = [];
   if (ctx.mode === 'day') {
-    labels = ctx.marks.map(p => ({
+    // كل اسم صلاة فوق القوس، عند شرطته بالظبط، والاسم والوقت تحت بعض
+    thirdLabels = ctx.marks.map(p => ({
       name: p.name, time: fmtHM(p.time),
-      t: (p.time - ctx.start) / span, row: DAY_ROWS[p.key]
+      t: (p.time - ctx.start) / span, prayer: true
     }));
-    ticks = labels.map(l => skyTick(l.t)).join('');
+    ticks = thirdLabels.map(l => skyTick(l.t)).join('');
   } else {
     // أسامي التلت فوق خط القوس عند منتصف كل تلت، والعشاء معاهم فوق شرطتها
     thirdLabels = NIGHT_THIRDS.map((name, i) => ({ name, t: (i * 2 + 1) / 6 }));
@@ -548,8 +569,8 @@ function updateSky() {
   idle.hidden = true;
   orb.hidden = false;
   if (!skyReady) { sun.style.transition = 'none'; moon.style.transition = 'none'; }
-  orb.style.left = (p.x / SKY.w * 100).toFixed(2) + '%';
-  orb.style.top = (p.y / SKY.h * 100).toFixed(2) + '%';
+  orb.style.left = pctX(p.x) + '%';
+  orb.style.top = pctY(p.y) + '%';
   done.setAttribute('stroke-dasharray', (t * 100).toFixed(2) + ' 100');
 
   // نعيد رسم اللافتات بس لما الحالة أو المواعيد تتغير
@@ -557,17 +578,18 @@ function updateSky() {
   if (key !== skyKey) {
     skyKey = key;
     marks.setAttribute('d', ticks);
+    // ليل بس: المغرب والفجر عند طرفي القوس تحت القوس زي ما هما
     tags.innerHTML = labels.map(l => {
       const pct = skyXY(l.t).x / SKY.w * 100;
       let cls = 'c', pos = `left:${pct.toFixed(2)}%`;
       if (l.anchor === 'r' || pct > 88) { cls = 'r'; pos = 'right:0'; }
       else if (l.anchor === 'l' || pct < 12) { cls = 'l'; pos = 'left:0'; }
       const time = l.time ? `<span class="tt">${l.time}</span>` : '';
-      return `<span class="sky-tag ${cls}${l.soft ? ' soft' : ''}" style="${pos};top:${l.row * SKY_ROW}px"><span class="tn">${l.name}</span>${time}</span>`;
+      return `<span class="sky-tag ${cls}" style="${pos};top:${l.row * SKY_ROW}px"><span class="tn">${l.name}</span>${time}</span>`;
     }).join('');
     thirds.innerHTML = thirdLabels.map(l => {
       const q = skyXY(l.t);
-      const at = `data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${(q.x / SKY.w * 100).toFixed(2)}%;top:${(q.y / SKY.h * 100).toFixed(2)}%"`;
+      const at = `data-x="${(q.x / SKY.w).toFixed(4)}" style="left:${pctX(q.x)}%;top:${pctY(q.y)}%"`;
       if (l.prayer) {
         return `<span class="third is-prayer${l.below ? ' below' : ''}" ${at}><span class="tn">${l.name}</span><span class="tt">${l.time}</span></span>`;
       }
@@ -635,48 +657,135 @@ function showToast(msg) {
 }
 
 /* ---------- notifications ---------- */
+// التنبيهات دي بتشتغل من الصفحة نفسها + الـservice worker. المتصفح بيوقف أي شغل
+// لما التطبيق يتقفل خالص، فمفيش طريقة نضمن بيها تنبيه والتطبيق مقفول من غير
+// سيرفر يبعت push. اللي بنعمله هنا:
+//  1) إذن المستخدم من زرار (المتصفح بيرفض أي طلب مش من لمسة).
+//  2) جدول بالمواعيد بيتكتب في cache، فالـservice worker يقدر يقراه لوحده.
+//  3) timer في الصفحة + إعادة حساب عند الرجوع للتطبيق.
+//  4) periodic background sync (أندرويد، تطبيق مثبّت) كأفضل محاولة والتطبيق مقفول.
+const FIRED_KEY = 'prayerapp.fired.v1';
+const NOTIFY_WINDOW = 5 * 60 * 1000;   // نلحق الصلاة اللي فاتت في آخر ٥ دقايق بس
+const SCHED_CACHE = 'adhan-schedule-v1';
+const SCHED_URL = new URL('./__adhan-schedule.json', document.baseURI).href;
+const TEST_TAG = 'adhan-test';
+
+let fired = loadFired();
+
+function loadFired() {
+  const out = new Set();
+  try {
+    const raw = JSON.parse(localStorage.getItem(FIRED_KEY) || '[]');
+    if (Array.isArray(raw)) raw.forEach(k => { if (typeof k === 'string') out.add(k); });
+  } catch {}
+  return out;
+}
+function markFired(key) {
+  fired.add(key);
+  while (fired.size > 40) fired.delete(fired.values().next().value);
+  try { localStorage.setItem(FIRED_KEY, JSON.stringify([...fired])); } catch {}
+}
+
+function isIOS() {
+  return /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function isStandalone() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    navigator.standalone === true;
+}
 function notifySupported() { return 'Notification' in window; }
+function permState() { return notifySupported() ? Notification.permission : 'unsupported'; }
+function notificationsOn() { return !!state.notify && permState() === 'granted'; }
 
 function renderNotifyButton() {
-  const btn = $('notifyBtn');
-  const txt = $('notifyBtnText');
-  if (!notifySupported()) {
-    btn.classList.add('on');
-    txt.textContent = 'التنبيهات مش مدعومة على المتصفح ده';
+  const btn = $('notifyBtn'), txt = $('notifyBtnText');
+  if (!btn) return;
+  const perm = permState();
+  const on = notificationsOn();
+  btn.classList.toggle('on', on);
+  if (perm === 'unsupported') {
     btn.disabled = true;
+    txt.textContent = (isIOS() && !isStandalone()) ? 'ثبّت التطبيق عشان التنبيهات' : 'التنبيهات مش مدعومة هنا';
+  } else {
+    btn.disabled = false;
+    txt.textContent = on ? 'تنبيهات الأذان شغالة'
+      : perm === 'denied' ? 'التنبيهات متقفلة من المتصفح'
+      : 'تفعيل تنبيهات الأذان';
+  }
+  const toggle = $('notifyToggle');
+  if (toggle) toggle.checked = on;
+  renderNotifyHint();
+}
+
+function renderNotifyHint() {
+  const el = $('notifyHint'), limit = $('notifyLimit');
+  if (!el) return;
+  const perm = permState();
+  const on = notificationsOn();
+  if (limit) limit.hidden = (perm !== 'granted' && perm !== 'default');
+  if (perm === 'unsupported') {
+    el.textContent = (isIOS() && !isStandalone())
+      ? 'التنبيهات على الآيفون بتشتغل بس بعد ما تضيف التطبيق على الشاشة الرئيسية: اضغط «تثبيت التطبيق على الشاشة» تحت، افتحه من الأيقونة، وبعدها فعّل التنبيهات من هنا.'
+      : 'المتصفح ده مش بيدعم تنبيهات الويب. افتح الصفحة من Chrome أو Safari.';
     return;
   }
-  const granted = Notification.permission === 'granted';
-  const on = granted && state.notify;
-  btn.classList.toggle('on', on);
-  txt.textContent = on ? 'تنبيهات الأذان شغالة' : (granted ? 'تشغيل تنبيهات الأذان' : 'تفعيل تنبيهات الأذان');
-  $('notifyToggle').checked = on;
+  if (perm === 'denied') {
+    el.textContent = 'الإشعارات متقفلة للتطبيق ده من المتصفح، ومش هينفع نطلبها تاني من هنا. افتح إعدادات الموقع (علامة القفل جنب العنوان) → الإشعارات → اسمح، وبعدها ارجع فعّلها.';
+    return;
+  }
+  if (perm === 'default') {
+    el.textContent = 'لسه محتاج تسمح بالتنبيهات: دوس «تفعيل تنبيهات الأذان» تحت، ووافق على الطلب اللي هيظهر من المتصفح.';
+    return;
+  }
+  el.textContent = on
+    ? 'التنبيهات شغالة. هتوصلك وقت كل أذان طول ما التطبيق مفتوح أو في الخلفية.'
+    : 'الإذن متاح. دوس «تفعيل تنبيهات الأذان» تحت عشان تشغّلها.';
 }
 
 async function enableNotifications() {
-  if (!notifySupported()) { showToast('المتصفح ده مش بيدعم التنبيهات'); return false; }
+  if (!notifySupported()) {
+    showToast((isIOS() && !isStandalone())
+      ? 'على الآيفون: ضيف التطبيق على الشاشة الأول وبعدين فعّل التنبيهات'
+      : 'المتصفح ده مش بيدعم التنبيهات');
+    return false;
+  }
   let perm = Notification.permission;
   if (perm === 'default') {
     try { perm = await Notification.requestPermission(); } catch { perm = 'denied'; }
   }
   if (perm !== 'granted') {
-    showToast('لازم تسمح بالتنبيهات من إعدادات المتصفح');
+    showToast(perm === 'denied'
+      ? 'التنبيهات متقفلة. افتحها من إعدادات الموقع في المتصفح'
+      : 'محتاج توافق على التنبيهات عشان تشتغل');
     state.notify = false; saveState(); renderNotifyButton();
     return false;
   }
+  const wasOff = !state.notify;
   state.notify = true; saveState();
   renderNotifyButton();
-  showToast('تمام — هينبهك وقت كل أذان');
-  maybeChime(true);
+  scheduleNotifications();
+  if (wasOff) {
+    showToast('تمام — هينبهك وقت كل أذان');
+    maybeChime(true);
+    // تجربة فورًا، عشان يبقى واضح إن التنبيهات فعلًا بتوصل على الموبايل ده
+    fireNotification({ test: true });
+  }
+  registerPeriodicSync();
   return true;
 }
 
 async function fireNotification(p) {
-  const title = p.key === 'Sunrise' ? 'طلعت الشمس' : `حان الآن وقت أذان ${p.name}`;
-  const body = `${state.city.name} · ${fmtHM(p.time)}`;
+  if (permState() !== 'granted') return false;
+  const test = !!p.test;
+  const title = test ? 'تنبيهات الأذان شغالة ✓'
+    : (p.key === 'Sunrise' ? 'طلعت الشمس' : `حان الآن وقت أذان ${p.name}`);
+  const body = test ? 'كده بالظبط هتوصلك تنبيهات الأذان على الموبايل ده'
+    : `${state.city.name} · ${fmtHM(p.time)}`;
   const opts = {
-    body, icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar',
-    tag: `adhan-${p.key}-${ymd(new Date())}`, renotify: true, vibrate: [180, 90, 180]
+    body, icon: './icon-192.png', badge: './icon-192.png', dir: 'rtl', lang: 'ar',
+    tag: test ? TEST_TAG : `adhan-${p.key}-${ymd(p.time)}`,
+    renotify: true, vibrate: [180, 90, 180], data: { url: './' }
   };
   try {
     if ('serviceWorker' in navigator) {
@@ -685,20 +794,20 @@ async function fireNotification(p) {
     } else {
       new Notification(title, opts);
     }
+    return true;
   } catch {
-    try { new Notification(title, opts); } catch {}
+    try { new Notification(title, opts); return true; } catch { return false; }
   }
-  if (document.visibilityState === 'visible') maybeChime(false);
 }
 
 function maybeNotify(ctx, now) {
-  if (!state.notify || !notifySupported() || Notification.permission !== 'granted') return;
+  if (!notificationsOn() || !ctx || !ctx.list) return;
   for (const p of ctx.list) {
     if (!p.prayer) continue;
     const diff = now - p.time;
-    if (diff >= 0 && diff < 120000) {
-      const key = p.key + ymd(now);
-      if (!fired.has(key)) { fired.add(key); fireNotification(p); }
+    if (diff >= 0 && diff < NOTIFY_WINDOW) {
+      const key = p.key + ymd(p.time);
+      if (!fired.has(key)) { markFired(key); fireNotification(p); }
     }
   }
 }
@@ -725,13 +834,46 @@ function maybeChime(preview) {
   } catch {}
 }
 
+// جدول المواعيد للي جاي، بيتكتب في cache عشان الـservice worker يقراه لوحده
+function publishSchedule() {
+  if (!('caches' in window) || !cache || !cache.timings) return;
+  let today = [], tomorrow = [];
+  try { ({ today, tomorrow } = buildSchedule()); } catch { return; }
+  const now = Date.now();
+  const entries = [...today, ...tomorrow]
+    .filter(p => p.prayer)
+    .map(p => ({ key: p.key, name: p.name, at: p.time.getTime() }))
+    .filter(e => e.at > now - NOTIFY_WINDOW && e.at < now + 36 * 3600 * 1000);
+  const body = JSON.stringify({ city: state.city.name, on: notificationsOn(), entries, savedAt: now });
+  caches.open(SCHED_CACHE)
+    .then(c => c.put(SCHED_URL, new Response(body, { headers: { 'Content-Type': 'application/json' } })))
+    .catch(() => {});
+}
+
+// أندرويد (تطبيق مثبّت): المتصفح بيصحّي الـservice worker كل فترة. مش مضمون،
+// بس لو صحّى في وقت قريب من الأذان التنبيه بيوصل والتطبيق مقفول.
+async function registerPeriodicSync() {
+  if (!notificationsOn() || !('serviceWorker' in navigator)) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg.periodicSync) return false;
+    if (navigator.permissions && navigator.permissions.query) {
+      const st = await navigator.permissions.query({ name: 'periodic-background-sync' });
+      if (st.state !== 'granted') return false;
+    }
+    await reg.periodicSync.register('adhan-check', { minInterval: 6 * 3600 * 1000 });
+    return true;
+  } catch { return false; }
+}
+
 function scheduleNotifications() {
   clearTimeout(notifTimer);
-  const ctx = currentNext() || { list: [] };
-  maybeNotify(ctx, new Date());
-  if (!ctx.next) return;
+  publishSchedule();
+  const ctx = currentNext();
+  if (ctx) maybeNotify(ctx, new Date());
+  if (!ctx || !ctx.next) return;
   const ms = ctx.next.time - Date.now();
-  if (ms > 0 && ms < 6 * 3600 * 1000) notifTimer = setTimeout(scheduleNotifications, ms + 400);
+  if (ms > 0) notifTimer = setTimeout(scheduleNotifications, Math.min(ms + 500, 15 * 60 * 1000));
 }
 
 /* ---------- settings: city ---------- */
@@ -908,16 +1050,25 @@ function bind() {
   $('gpsBtn').addEventListener('click', useGPS);
   document.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => applyBulk(Number(b.dataset.bulk))));
   $('notifyBtn').addEventListener('click', () => {
-    if (state.notify && Notification.permission === 'granted') {
+    if (notificationsOn()) {
       state.notify = false; saveState(); renderNotifyButton(); showToast('قفلت التنبيهات');
     } else enableNotifications();
   });
   $('notifyToggle').addEventListener('change', e => {
-    if (e.target.checked) enableNotifications(); else { state.notify = false; saveState(); renderNotifyButton(); }
+    if (e.target.checked) enableNotifications();
+    else { state.notify = false; saveState(); renderNotifyButton(); showToast('قفلت التنبيهات'); }
+  });
+  const testBtn = $('testNotifyBtn');
+  if (testBtn) testBtn.addEventListener('click', async () => {
+    if (!notificationsOn()) { const ok = await enableNotifications(); if (!ok) return; }
+    const sent = await fireNotification({ test: true });
+    showToast(sent ? 'اتبعت التنبيه — شوفه في شريط الإشعارات' : 'مش قادر أبعت تنبيه على المتصفح ده');
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { refresh(false); scheduleNotifications(); }
   });
+  // الرجوع للتطبيق بعد ما الموبايل كان نايم: نعيد حساب الجدول والمؤقت
+  window.addEventListener('pageshow', () => scheduleNotifications());
   window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault();
     const btn = $('installBtn');
@@ -956,6 +1107,8 @@ function init() {
   render();
   startClock();
   registerSW();
+  publishSchedule();
+  if (notificationsOn()) registerPeriodicSync();
   if (location.hash === '#settings') openSheet();
   refresh(false);
 }
